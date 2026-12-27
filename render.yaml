@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: lakshya-wheat-twin
+    runtime: python
+    plan: free
+    branch: main
+    buildCommand: python -m pip install -r requirements.txt
+    startCommand: gunicorn --workers 1 --threads 2 --timeout 60 --bind 0.0.0.0:$PORT demo_server:app
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.12

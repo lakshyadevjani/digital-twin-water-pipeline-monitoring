@@ -11,22 +11,20 @@ and produces:
      the current virtual state of the field
 
 Before running:
-1. Place your Firebase service account JSON key in the SAME folder as
-   this script.
-2. Update SERVICE_ACCOUNT_FILE below with the exact filename.
+1. Keep your Firebase service account key outside this repository.
+2. Set GOOGLE_APPLICATION_CREDENTIALS to the private file path.
 3. Install the required library:
        pip install firebase-admin
 """
 
 from datetime import datetime, timezone
+from math import isfinite
 
 from crop_phase_model import get_phase_for_readings
 
 # ---------------------------------------------------------
 # 1. CONFIGURATION
 # ---------------------------------------------------------
-SERVICE_ACCOUNT_FILE = "wheat-digital-twin-df813d7a78b9.json"
-
 NUMBER_OF_SENSORS = 3
 
 
@@ -219,8 +217,32 @@ def classify_health(score):
         return "Critical"
 
 
+READING_FIELDS = {
+    "soil_moisture_percent": (0, 100), "soil_ph": (0, 14),
+    "nitrogen_ppm": (0, 10000), "phosphorus_ppm": (0, 10000),
+    "potassium_ppm": (0, 10000), "temperature_celsius": (-50, 80),
+    "humidity_percent": (0, 100), "solar_radiation_wm2": (0, 2000),
+}
+GROWTH_STAGES = ("Germination", "Seedling", "Tillering", "Stem extension", "Booting", "Heading", "Ripening")
+
+
+def normalize_reading(reading):
+    """Allow incomplete legacy readings but never treat invalid input as a measured value."""
+    if not isinstance(reading, dict):
+        raise ValueError("Reading must be a mapping")
+    clean = {"sensor_id": str(reading.get("sensor_id", "unknown"))[:64],
+             "timestamp": reading.get("timestamp"),
+             "growth_stage": reading.get("growth_stage") if reading.get("growth_stage") in GROWTH_STAGES else None}
+    for key, (low, high) in READING_FIELDS.items():
+        v = reading.get(key)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and isfinite(v) and low <= v <= high:
+            clean[key] = v
+    return clean
+
+
 def build_field_status(reading, crop_phase=None):
     """Produce the full digital twin status document for one reading."""
+    reading = normalize_reading(reading)
     health_score, sub_scores = compute_health_score(reading)
     status = {
         "sensor_id": reading["sensor_id"],
@@ -230,6 +252,8 @@ def build_field_status(reading, crop_phase=None):
         "health_score": health_score,
         "health_classification": classify_health(health_score),
         "sub_scores": sub_scores,
+        "sensor_values": {key: reading[key] for key in READING_FIELDS if key in reading},
+        "complete_reading": all(key in reading for key in READING_FIELDS),
         "stress_flags": compute_stress_flags(reading),
     }
     if crop_phase is not None:
@@ -274,12 +298,8 @@ def get_sensor_history(db, sensor_id):
 
 
 def main():
-    import firebase_admin
-    from firebase_admin import credentials, firestore
-
-    cred = credentials.Certificate(SERVICE_ACCOUNT_FILE)
-    firebase_admin.initialize_app(cred)
-    db = firestore.client()
+    from cloud_access import connect_firestore
+    db = connect_firestore()
 
     print("Connected to Firebase project successfully.")
     print("Computing Digital Twin field status from latest sensor readings...\n")

@@ -7,26 +7,20 @@ REAL live weather data from the Open-Meteo API (free, no API key
 needed), and uploads everything to Firebase Firestore.
 
 Before running:
-1. Place your Firebase service account JSON key in the SAME folder as
-   this script.
-2. Update SERVICE_ACCOUNT_FILE below with the exact filename.
+1. Keep your Firebase service account key outside this repository.
+2. Set GOOGLE_APPLICATION_CREDENTIALS to its private path.
 3. Install the required libraries:
        pip install firebase-admin requests
 """
 
 import time
 import random
-import requests
 from datetime import datetime, timezone
 
-import firebase_admin
-from firebase_admin import credentials, firestore
 
 # ---------------------------------------------------------
 # 1. CONFIGURATION - update this filename if it changes
 # ---------------------------------------------------------
-SERVICE_ACCOUNT_FILE = "wheat-digital-twin-firebase-adminsdk-fbsvc-4510801890.json"
-
 # How often to generate a new reading (in seconds)
 INTERVAL_SECONDS = 5
 
@@ -57,17 +51,6 @@ GROWTH_STAGES = [
 ]
 
 # ---------------------------------------------------------
-# 2. CONNECT TO FIREBASE
-# ---------------------------------------------------------
-cred = credentials.Certificate(SERVICE_ACCOUNT_FILE)
-firebase_admin.initialize_app(cred)
-db = firestore.client()
-
-print("Connected to Firebase project successfully.")
-print(f"Simulating {NUMBER_OF_SENSORS} sensor(s), sending data every {INTERVAL_SECONDS}s.")
-print("Press Ctrl+C to stop.\n")
-
-# ---------------------------------------------------------
 # 3. SIMULATE SENSOR READINGS
 # ---------------------------------------------------------
 
@@ -86,6 +69,7 @@ def fetch_real_weather():
     request fails (e.g. no internet) so the simulator can keep running
     even if weather data is temporarily unavailable.
     """
+    import requests
     url = (
         "https://api.open-meteo.com/v1/forecast"
         f"?latitude={FARM_LATITUDE}&longitude={FARM_LONGITUDE}"
@@ -144,7 +128,7 @@ def generate_reading(sensor_id, weather_data):
     return reading
 
 
-def upload_reading(reading):
+def upload_reading(db, reading):
     """Push one reading into the Firestore 'sensor_readings' collection."""
     db.collection("sensor_readings").add(reading)
 
@@ -152,39 +136,47 @@ def upload_reading(reading):
 # ---------------------------------------------------------
 # 4. MAIN LOOP
 # ---------------------------------------------------------
-last_weather_fetch_time = 0
-cached_weather = None
+def main():
+    from cloud_access import connect_firestore
+    db = connect_firestore()
+    print(f"Simulating {NUMBER_OF_SENSORS} sensors every {INTERVAL_SECONDS}s. Press Ctrl+C to stop.")
+    last_weather_fetch_time = 0
+    cached_weather = None
 
-try:
-    while True:
-        # Refresh real weather data only every WEATHER_REFRESH_SECONDS,
-        # since it doesn't change second-to-second like sensors do.
-        now = time.time()
-        if now - last_weather_fetch_time >= WEATHER_REFRESH_SECONDS:
-            print("Fetching real weather data...")
-            cached_weather = fetch_real_weather()
-            last_weather_fetch_time = now
+    try:
+        while True:
+            # Refresh real weather data only every WEATHER_REFRESH_SECONDS,
+            # since it doesn't change second-to-second like sensors do.
+            now = time.time()
+            if now - last_weather_fetch_time >= WEATHER_REFRESH_SECONDS:
+                print("Fetching real weather data...")
+                cached_weather = fetch_real_weather()
+                last_weather_fetch_time = now
 
-        for sensor_id in range(1, NUMBER_OF_SENSORS + 1):
-            reading = generate_reading(sensor_id, cached_weather)
-            upload_reading(reading)
-            print(
-                f"[{reading['timestamp']}] {reading['sensor_id']} -> "
-                f"Moisture: {reading['soil_moisture_percent']}%, "
-                f"pH: {reading['soil_ph']}, "
-                f"N-P-K: {reading['nitrogen_ppm']}-{reading['phosphorus_ppm']}-{reading['potassium_ppm']} ppm, "
-                f"Temp: {reading['temperature_celsius']}C, "
-                f"Humidity: {reading['humidity_percent']}%, "
-                f"Solar: {reading['solar_radiation_wm2']} W/m2, "
-                f"Stage: {reading['growth_stage']}"
-                + (
-                    f" | Real weather -> Temp: {cached_weather['real_air_temp_celsius']}C, "
-                    f"Rain: {cached_weather['real_rainfall_mm']}mm, "
-                    f"Wind: {cached_weather['real_wind_speed_kmh']}km/h"
-                    if cached_weather else ""
+            for sensor_id in range(1, NUMBER_OF_SENSORS + 1):
+                reading = generate_reading(sensor_id, cached_weather)
+                upload_reading(db, reading)
+                print(
+                    f"[{reading['timestamp']}] {reading['sensor_id']} -> "
+                    f"Moisture: {reading['soil_moisture_percent']}%, "
+                    f"pH: {reading['soil_ph']}, "
+                    f"N-P-K: {reading['nitrogen_ppm']}-{reading['phosphorus_ppm']}-{reading['potassium_ppm']} ppm, "
+                    f"Temp: {reading['temperature_celsius']}C, "
+                    f"Humidity: {reading['humidity_percent']}%, "
+                    f"Solar: {reading['solar_radiation_wm2']} W/m2, "
+                    f"Stage: {reading['growth_stage']}"
+                    + (
+                        f" | Real weather -> Temp: {cached_weather['real_air_temp_celsius']}C, "
+                        f"Rain: {cached_weather['real_rainfall_mm']}mm, "
+                        f"Wind: {cached_weather['real_wind_speed_kmh']}km/h"
+                        if cached_weather else ""
+                    )
                 )
-            )
-        time.sleep(INTERVAL_SECONDS)
+            time.sleep(INTERVAL_SECONDS)
 
-except KeyboardInterrupt:
-    print("\nSimulation stopped by user.")
+    except KeyboardInterrupt:
+        print("\nSimulation stopped by user.")
+
+
+if __name__ == "__main__":
+    main()

@@ -177,6 +177,8 @@ def run_tests():
     print("=" * 50)
     print(f"TOTAL: {passed} passed, {failed} failed out of {len(TEST_CASES)} test cases")
     print("=" * 50)
+    if failed:
+        raise AssertionError(f"{failed} model cases failed")
 
 
 if __name__ == "__main__":

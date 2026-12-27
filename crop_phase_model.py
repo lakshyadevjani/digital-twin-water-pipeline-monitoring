@@ -13,7 +13,8 @@ for wheat (base temperature ~4.5C), suitable for a prototype digital
 twin rather than a precision-agriculture production system.
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
+from math import isfinite
 
 BASE_TEMP_C = 4.5  # Below this, wheat accumulates no meaningful growth
 
@@ -61,19 +62,28 @@ def compute_cumulative_gdd(readings):
     if len(readings) < 2:
         return 0.0
 
-    ordered = sorted(readings, key=lambda r: r["timestamp"])
+    points = []
+    for reading in readings:
+        try:
+            ts = datetime.fromisoformat(reading["timestamp"])
+            ts = ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts.astimezone(timezone.utc)
+            temp = reading["temperature_celsius"]
+            if isinstance(temp, bool) or not isinstance(temp, (int, float)) or not -50 <= temp <= 80 or not isfinite(temp):
+                continue
+            points.append((ts, temp))
+        except (KeyError, TypeError, ValueError):
+            continue
+    ordered = sorted(points)
     cumulative = 0.0
 
     for i in range(1, len(ordered)):
-        t_prev = datetime.fromisoformat(ordered[i - 1]["timestamp"])
-        t_curr = datetime.fromisoformat(ordered[i]["timestamp"])
+        t_prev, temp_prev = ordered[i - 1]
+        t_curr, temp_curr = ordered[i]
         hours_elapsed = (t_curr - t_prev).total_seconds() / 3600
         if hours_elapsed <= 0:
             continue
 
-        avg_temp = (
-            ordered[i - 1]["temperature_celsius"] + ordered[i]["temperature_celsius"]
-        ) / 2
+        avg_temp = (temp_prev + temp_curr) / 2
         degree_hours_above_base = max(0, avg_temp - BASE_TEMP_C) * hours_elapsed
         cumulative += degree_hours_above_base / 24  # convert to degree-days
 
@@ -85,6 +95,8 @@ def classify_phase(cumulative_gdd):
     Map accumulated GDD to one of the four wheat growth phases,
     including progress within the current phase.
     """
+    if not isinstance(cumulative_gdd, (int, float)) or isinstance(cumulative_gdd, bool) or not 0 <= cumulative_gdd or not isfinite(cumulative_gdd):
+        raise ValueError("GDD must be finite and nonnegative")
     for phase_info in PHASES:
         if phase_info["gdd_min"] <= cumulative_gdd < phase_info["gdd_max"]:
             span = phase_info["gdd_max"] - phase_info["gdd_min"]
