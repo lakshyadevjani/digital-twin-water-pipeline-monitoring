@@ -258,6 +258,7 @@ const scenarioSelect=document.getElementById('fieldScenario');
 async function loadDashboard() {
   const number=++requestNumber, dot=document.getElementById('statusDot'), text=document.getElementById('statusText'), button=document.getElementById('refreshField');
   dot.className='dot loading';text.textContent='Computing snapshot…';button.disabled=true;
+  document.getElementById('snapshotMessage').textContent='Computing the selected snapshot…';
   try {
     const res=await fetch('/api/snapshot?scenario='+encodeURIComponent(scenarioSelect.value),{cache:'no-store'});
     if(!res.ok) throw new Error('Snapshot unavailable');
@@ -342,13 +343,14 @@ function renderZones(bySensor) {
         </div>
         <span class="badge ${classBadge(z.health_classification)}">${esc(z.health_classification)}</span>
         ${phaseHtml}
+        <p class="component-label">Component scores (0–100)</p>
         <div class="readouts">
           <div>Moisture <b>${esc(sub.moisture ?? '—')}</b></div>
           <div>NPK <b>${esc(sub.npk ?? '—')}</b></div>
           <div>Temp <b>${esc(sub.temperature ?? '—')}</b></div>
           <div>Humidity <b>${esc(sub.humidity ?? '—')}</b></div>
           <div>Solar <b>${esc(sub.solar ?? '—')}</b></div>
-          <div>Stage label <b>${esc(z.growth_stage ?? '—')}</b></div>
+          <div>Preset stage <b>${esc(z.growth_stage ?? '—')}</b></div>
         </div>
         ${z.complete_reading ? "" : "<p class=\"empty-note\">Incomplete reading; unavailable values omitted.</p>"}
         <ul class="flags">${flagsHtml}</ul>

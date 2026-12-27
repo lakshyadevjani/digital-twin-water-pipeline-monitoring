@@ -4,6 +4,8 @@ An educational cloud/IoT digital twin developed for a wheat-field monitoring pro
 
 ## Explore the standalone dashboard
 
+[Open the live wheat-field dashboard](https://lakshya-wheat-twin.onrender.com/). Free hosting may take time to wake up.
+
 The hosted configuration in `render.yaml` runs the real Python scoring and growing-degree-day (GDD) models through a small Flask/Gunicorn service. It uses fixed fictional inputs only, with no Firebase, weather service, credentials, real sensors, or persistence.
 
 ```sh
